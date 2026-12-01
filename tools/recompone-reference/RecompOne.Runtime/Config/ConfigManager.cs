@@ -116,12 +116,12 @@ public static class ConfigManager
         }
         else
         {
-            // Windows starts maximized with a title bar and normal desktop
-            // controls. Keep the existing fullscreen default elsewhere.
+            // A new install starts fullscreen (borderless on Windows; F11
+            // returns to the maximized window) with the texture pack shown.
             // Write both settings into interface.ini on the first save so players can see
             // and edit them. The file is not written here: it also carries the
             // ImGui layout, and an empty one would suppress the default docking.
-            View.Fullscreen = !OperatingSystem.IsWindows();
+            View.Fullscreen = true;
             View.HighResolutionTextures = true;
         }
 
