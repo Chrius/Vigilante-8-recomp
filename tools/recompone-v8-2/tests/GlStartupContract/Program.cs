@@ -89,7 +89,12 @@ try
 
     // Read the same auto-flushed on-disk log a player can attach; not a
     // deferred string buffer which could vanish when a driver terminates.
-    string s = File.ReadAllText(log);
+    // The runtime still holds the log open for writing; File.ReadAllText only
+    // shares reads, which Windows refuses while that writer is open.
+    string s;
+    using (var reader = new StreamReader(new FileStream(
+        log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)))
+        s = reader.ReadToEnd();
     string[] checkpoints = {
         "[GlBackend] driver=", "[GlStartup] enhanced VRAM ",
         "[GlStartup] prim VertexShader", "[GlStartup] prim FragmentShader", "[GlStartup] prim link",
