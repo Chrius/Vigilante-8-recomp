@@ -407,11 +407,18 @@ internal static class HostWindow
         {
             if (_windowedPlacement.HasValue) return;
 
-            var monitor = window.Monitor ??
-                Silk.NET.Windowing.Monitor.GetMainMonitor(window);
-            if (monitor is null) return;
-            var bounds = monitor.Bounds;
-            if (bounds.Size.X <= 0 || bounds.Size.Y <= 0) return;
+            Vector2D<int> position, size;
+            if (WindowsMonitorRect(window) is { } full)
+                (position, size) = full;
+            else
+            {
+                var monitor = window.Monitor ??
+                    Silk.NET.Windowing.Monitor.GetMainMonitor(window);
+                if (monitor is null) return;
+                var bounds = monitor.Bounds;
+                if (bounds.Size.X <= 0 || bounds.Size.Y <= 0) return;
+                (position, size) = (bounds.Origin, bounds.Size);
+            }
 
             var state = window.WindowState;
             if (state == WindowState.Maximized || state == WindowState.Minimized)
@@ -421,8 +428,8 @@ internal static class HostWindow
                     ? WindowState.Maximized : WindowState.Normal);
             window.TopMost = false;
             window.WindowBorder = WindowBorder.Hidden;
-            window.Position = bounds.Max - bounds.Size;
-            window.Size = bounds.Size;
+            window.Position = position;
+            window.Size = size;
             return;
         }
 
@@ -435,6 +442,41 @@ internal static class HostWindow
         window.Size = saved.Size;
         window.WindowState = saved.State;
     }
+
+    // Silk's Monitor.Bounds is GLFW's monitor *work area*: a borderless window
+    // sized to it stops at the taskbar (1920x1032 on a 1920x1080 screen), so
+    // "fullscreen" left the taskbar showing. Windows' own monitor rectangle is
+    // the whole display, on whichever monitor holds the window.
+    static (Vector2D<int> Position, Vector2D<int> Size)? WindowsMonitorRect(IWindow window)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        nint hwnd = window.Native?.Win32?.Hwnd ?? 0;
+        if (hwnd == 0) return null;
+        nint monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+        var info = new MonitorInfo { Size = System.Runtime.InteropServices.Marshal.SizeOf<MonitorInfo>() };
+        if (monitor == 0 || !GetMonitorInfoW(monitor, ref info)) return null;
+        var size = new Vector2D<int>(info.Right - info.Left, info.Bottom - info.Top);
+        if (size.X <= 0 || size.Y <= 0) return null;
+        return (new Vector2D<int>(info.Left, info.Top), size);
+    }
+
+    const uint MonitorDefaultToNearest = 2;
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct MonitorInfo
+    {
+        public int Size;
+        public int Left, Top, Right, Bottom;
+        public int WorkLeft, WorkTop, WorkRight, WorkBottom;
+        public uint Flags;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern nint MonitorFromWindow(nint hwnd, uint flags);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
 
     internal static bool ProbeWindowsDesktopWindow()
     {
@@ -460,12 +502,10 @@ internal static class HostWindow
             var previousSize = window.Size;
             SetFullscreen(true);
             window.DoEvents();
-            var monitor = window.Monitor ?? Silk.NET.Windowing.Monitor.GetMainMonitor(window);
-            bool borderless = monitor is not null &&
+            bool borderless = WindowsMonitorRect(window) is { } full &&
                 window.WindowState == WindowState.Normal &&
                 window.WindowBorder == WindowBorder.Hidden && !window.TopMost &&
-                window.Size == monitor.Bounds.Size &&
-                window.Position == monitor.Bounds.Max - monitor.Bounds.Size;
+                window.Size == full.Size && window.Position == full.Position;
             SetFullscreen(false);
             window.DoEvents();
             bool restored = window.WindowState == WindowState.Normal &&
